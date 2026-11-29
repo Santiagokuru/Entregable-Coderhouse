@@ -2,11 +2,11 @@ import { serviceModel } from "./models/service.models.js";
 
 class ServiceDaos {
     async getServices() {
-        return await serviceModel.find();
+        return await serviceModel.find().lean();
     }
 
     async getServiceById(id) {
-        return await serviceModel.findById(id);
+        return await serviceModel.findById(id).lean();
     }
 
     async createService(data) {
