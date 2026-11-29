@@ -15,7 +15,7 @@ class BookingDaos {
 
     async updateBooking(id, data) {
         const changes = { ...data }
-        delete changes._id // evita que el body cambie el id
+        delete changes._id
         delete changes.id
 
         return await bookingModel.findByIdAndUpdate(id, changes, {

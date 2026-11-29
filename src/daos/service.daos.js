@@ -1,8 +1,13 @@
 import { serviceModel } from "./models/service.models.js";
 
 class ServiceDaos {
-    async getServices() {
-        return await serviceModel.find().lean();
+    
+    async getServices(filter, sort, skip, limit) {
+        const [docs, totalDocs] = await Promise.all([
+            serviceModel.find(filter).sort(sort).skip(skip).limit(limit).lean(),
+            serviceModel.countDocuments(filter)
+        ])
+        return { docs, totalDocs };
     }
 
     async getServiceById(id) {
@@ -15,7 +20,7 @@ class ServiceDaos {
 
     async updateService(id, data) {
         const changes = { ...data }
-        delete changes._id // evita que el body cambie el id
+        delete changes._id
         delete changes.id
 
         return await serviceModel.findByIdAndUpdate(id, changes, {

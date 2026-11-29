@@ -6,7 +6,10 @@
     <div class="grid">
         {{#each services}}
         <article class="card">
-            <h3>{{name}}</h3>
+            <div class="card-head">
+                <h3>{{name}}</h3>
+                <span class="badge badge-categoria">{{categoria}}</span>
+            </div>
             <p class="muted">{{descripcion}}</p>
             <dl class="meta">
                 <div>
@@ -42,7 +45,6 @@
     const list = document.getElementById("services-list");
     const empty = document.getElementById("services-empty");
 
-    // Crea un elemento con texto (textContent evita inyectar HTML desde los datos)
     const el = (tag, className, text) => {
         const node = document.createElement(tag);
         if (className) node.className = className;
@@ -60,7 +62,9 @@
         const article = el("article", "card");
         const info = el("dl", "meta");
         info.append(meta("Precio", "$" + s.precio), meta("Duración", s.tiempo + " min"));
-        article.append(el("h3", "", s.name), el("p", "muted", s.descripcion), info);
+        const head = el("div", "card-head");
+        head.append(el("h3", "", s.name), el("span", "badge badge-categoria", s.categoria));
+        article.append(head, el("p", "muted", s.descripcion), info);
         return article;
     };
 

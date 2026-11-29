@@ -23,6 +23,12 @@ const serviceSchema = new mongoose.Schema({
         required: [true, "La descripcion es obligatoria"],
         trim: true
     },
+    categoria: {
+        type: String,
+        required: [true, "La categoria es obligatoria"],
+        trim: true,
+        lowercase: true
+    },
 }, {
     timestamps: true
 })

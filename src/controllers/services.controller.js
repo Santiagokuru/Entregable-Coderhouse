@@ -5,10 +5,10 @@ const serviceService = new ServiceService()
 
 export const getServices = async (req, res) => {
     try {
-        const services = await serviceService.getServices();
+        const result = await serviceService.getServices(req.query);
         return res.status(200).json({
             status: "success",
-            payload: services
+            ...result
         })
     } catch (error) {
         handleError(res, error)
