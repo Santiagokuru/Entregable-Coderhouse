@@ -40,7 +40,7 @@ La URI no necesita incluir el nombre de la base: la aplicación se conecta siemp
 El proyecto está organizado en capas. Cada capa solo conoce a la que tiene debajo:
 
 ```
-router → controller → service → repository → dao → modelo (Mongoose) → MongoDB
+router → validación (zod) → controller → service → repository → dao → modelo (Mongoose) → MongoDB
 ```
 
 ```
@@ -79,6 +79,10 @@ src/
       booking.model.js            # Esquema de Mongoose de las reservas
   middlewares/
     routingDetector.js            # Registra método y URL de cada petición
+    validate.middleware.js        # validateBody(schema): valida req.body con zod y responde 400 si falla
+  validation/
+    service.validation.js         # Schemas de zod de los servicios (alta y modificación)
+    booking.validation.js         # Schemas de zod de las reservas (alta y modificación)
   utils/
     HttpError.js                  # Error con código de estado HTTP
     handleError.js                # Convierte un error en la respuesta JSON
@@ -88,9 +92,10 @@ src/
 package.json
 ```
 
-- **Routers:** asocian cada método y ruta con un controller.
+- **Routers:** asocian cada método y ruta con un controller. En `POST` y `PUT` pasan antes por `validateBody`, que valida el body con el schema de zod.
+- **Validación (zod):** comprueba que los campos obligatorios estén, que tengan el tipo y el formato correcto, y deja el body limpio (sin espacios sobrantes y sin campos desconocidos). Si algo falla, responde `400` sin llegar al controller. En `PUT` se usa el mismo schema con todos los campos opcionales (`.partial()`).
 - **Controllers:** extraen los datos de la petición (`params` y `body`), llaman al service y devuelven la respuesta.
-- **Services:** validan los datos y lanzan un `HttpError` con el código correspondiente (400 o 404) cuando algo falla. El service de reservas también comprueba que los servicios reservados existan.
+- **Services:** aplican las reglas de negocio y lanzan un `HttpError` con el código correspondiente (400 o 404) cuando algo falla. El service de reservas comprueba que los servicios reservados existan; el de servicios valida `page` y `limit` de la paginación. El formato de los datos de entrada ya lo validó zod.
 - **Repositories:** hoy solo delegan en el DAO. Son el punto donde se cambiaría el origen de los datos.
 - **DAOs:** ejecutan las consultas con los modelos de Mongoose (`find`, `findById`, `create`, `findByIdAndUpdate`, `findByIdAndDelete`).
 - **Modelos:** definen los campos, sus tipos y las validaciones, con mensajes de error en español.
@@ -128,12 +133,25 @@ Los cambios se detectan en la base, por lo que también se ven los hechos desde 
 Todas las respuestas son JSON con la forma `{ "status": "success" | "error", ... }`.
 
 - **Éxito:** `status: "success"` y, según el caso, `payload` (los datos) y `message`.
-- **Datos incompletos o inválidos:** `400` con `status: "error"` y un `message`. Si fallan varias validaciones del modelo, los mensajes se devuelven juntos separados por coma.
+- **Body incompleto o inválido** (`POST` y `PUT`): `400` con `message: "Error de validación"` y una lista `errors` con un elemento por cada campo que falló. `field` usa punto para los campos anidados (por ejemplo `services.0.quantity`):
+
+  ```json
+  {
+    "status": "error",
+    "message": "Error de validación",
+    "errors": [
+      { "field": "precio", "message": "El precio tiene que ser mayor a 0" },
+      { "field": "categoria", "message": "La categoría es obligatoria" }
+    ]
+  }
+  ```
+
+- **Otros datos inválidos:** `400` con `status: "error"` y un `message` (por ejemplo, un servicio inexistente en una reserva, o `page` inválido). Si falla el modelo de Mongoose, los mensajes se devuelven juntos separados por coma.
 - **Id mal formado** (por ejemplo `/api/services/abc`): `400` con `"Valor invalido en el campo \"_id\""`.
 - **Recurso inexistente** (id con formato válido que no existe, o lista vacía en un `GET` general): `404` con `status: "error"` y un `message`.
 - **Error interno** (por ejemplo, una falla de conexión con la base): `500` con el mensaje genérico `"Error interno del servidor"`. El detalle del error queda solo en la consola del servidor.
 
-Un `POST` sin body o con un body vacío se trata como datos incompletos (`400`).
+Un `POST` sin body o con un body vacío responde `400` con un error por cada campo obligatorio. En un `PUT` un body vacío no es error: no cambia nada y devuelve el documento.
 
 Los documentos se devuelven tal como los guarda MongoDB: el identificador es `_id` (un ObjectId en formato texto) y se agregan `createdAt`, `updatedAt` y `__v`.
 
@@ -146,6 +164,7 @@ Los documentos se devuelven tal como los guarda MongoDB: el identificador es `_i
   "precio": 3000,
   "tiempo": 30,
   "descripcion": "Consulta con un profesional odontologo",
+  "categoria": "consultas",
   "createdAt": "2026-11-27T21:56:47.174Z",
   "updatedAt": "2026-11-27T21:56:47.174Z",
   "__v": 0
@@ -159,6 +178,7 @@ Los documentos se devuelven tal como los guarda MongoDB: el identificador es `_i
 | `precio`      | Number | Obligatorio. No puede ser negativo          |
 | `tiempo`      | Number | Obligatorio. Mínimo 1                       |
 | `descripcion` | String | Obligatorio. Se le quitan espacios sobrantes |
+| `categoria`    | String | Obligatorio. Se guarda sin espacios sobrantes y en minúsculas (`"  Ortodoncia "` queda `"ortodoncia"`) |
 
 ### Endpoints de servicios
 
@@ -172,7 +192,33 @@ Los documentos se devuelven tal como los guarda MongoDB: el identificador es `_i
 
 **`GET /api/services`**
 
-Respuesta `200` con la lista en `payload`. Si no hay ningún servicio guardado, responde `404` (`"Servicios no encontrados"`).
+Devuelve los servicios paginados. Parámetros opcionales en la query:
+
+| Parámetro  | Descripción                                                              | Por defecto |
+|------------|--------------------------------------------------------------------------|-------------|
+| `page`     | Número de página (entero, mínimo 1)                                      | `1`         |
+| `limit`    | Servicios por página (entero entre 1 y 100)                              | `10`        |
+| `sort`     | `asc` o `desc`: ordena por `precio`. Cualquier otro valor no ordena      | sin orden   |
+| `categoria` | Devuelve solo los servicios de esa categoría (no distingue mayúsculas)   | todos       |
+
+Ejemplo: `GET /api/services?categoria=prevencion&sort=desc&limit=5&page=1`
+
+```json
+{
+  "status": "success",
+  "payload": [ { "_id": "...", "name": "Limpieza dental", "categoria": "prevencion" } ],
+  "totalDocs": 1,
+  "totalPages": 1,
+  "page": 1,
+  "prevPage": null,
+  "nextPage": null,
+  "hasPrevPage": false,
+  "hasNextPage": false
+}
+```
+
+- `page` o `limit` inválidos (por ejemplo `page=0` o `limit=500`) responden `400`.
+- Si no hay resultados (colección vacía, categoría sin servicios o página fuera de rango), responde `404` (`"Servicios no encontrados"`).
 
 **`GET /api/services/:sid`**
 
@@ -185,16 +231,18 @@ Respuesta `200` con el servicio en `payload`, o `404` (`"No se encuentra el serv
   "name": "Placa Dental",
   "precio": 15000,
   "tiempo": 200,
-  "descripcion": "placa de relajacion para bruxismos"
+  "descripcion": "placa de relajacion para bruxismos",
+  "categoria": "tratamientos"
 }
 ```
 
-- `name`, `precio`, `tiempo` y `descripcion` son obligatorios. Si falta alguno, responde `400` (`"Faltan datos, completar"`). Si están pero tienen un tipo o valor inválido, responde `400` con el mensaje del modelo (por ejemplo `"El precio no puede ser negativo"`).
+- `name`, `descripcion` y `categoria` son texto y no pueden estar vacíos ni tener solo espacios. `precio` y `tiempo` son números mayores a 0 (un número entre comillas, como `"5"`, no es válido). Si algo falla, responde `400` con la lista `errors` (por ejemplo `"El precio tiene que ser mayor a 0"`).
+- Los campos que no son del servicio se descartan.
 - Respuesta `201` con el servicio creado en `payload`.
 
 **`PUT /api/services/:sid`**
 
-Actualiza solo los campos que se envían en el body y valida los valores nuevos. El `_id` no se puede modificar aunque venga en el body. Respuesta `200` con el servicio actualizado, `400` si algún valor es inválido, o `404` si no existe.
+Actualiza solo los campos que se envían en el body y valida los valores nuevos con las mismas reglas del `POST`. El `_id` no se puede modificar aunque venga en el body. Respuesta `200` con el servicio actualizado, `400` si algún valor es inválido (lista `errors`), o `404` si no existe.
 
 **`DELETE /api/services/:sid`**
 
@@ -266,15 +314,20 @@ Respuesta `200` con la reserva en `payload`, o `404` (`"Reserva no encontrada"`)
 }
 ```
 
-- `clientName`, `clientEmail`, `date`, `time` y `services` son obligatorios. `services` tiene que ser una lista con al menos un elemento. Si falta algo, responde `400` (`"Faltan campos obligatorios"`).
-- Cada `service` tiene que ser el id de un servicio existente. Si el id está mal formado responde `400` (`El id de servicio "..." no es valido`), y si no existe responde `400` (`El servicio "..." no existe`). Si un elemento no trae `service`, responde `400` (`"Cada servicio de la reserva debe indicar su id"`).
-- Los valores inválidos de los demás campos responden `400` con el mensaje del modelo (por ejemplo `"El email no es valido"` o `"La cantidad debe ser al menos 1"`).
+- Todos los campos salvo `status` son obligatorios. Si falla alguna regla, responde `400` con la lista `errors`:
+  - `clientName`: texto no vacío.
+  - `clientEmail`: con formato de email (`"El email no es válido"`).
+  - `date`: fecha válida (`"2026-12-01"` o ISO).
+  - `time`: formato `HH:MM` entre `00:00` y `23:59` (por ejemplo `"10:30"`).
+  - `status`: si se envía, texto no vacío.
+  - `services`: lista con al menos un elemento. Cada elemento necesita `service` (id de 24 caracteres hexadecimales) y `quantity` (número entero, mínimo 1).
+- Si el id de un `service` tiene formato válido pero no existe en la colección, responde `400` (`El servicio "..." no existe`). Esta comprobación la hace el service, no zod.
 - `status` es opcional y por defecto vale `"available"`.
 - Respuesta `201` con la reserva creada en `payload`.
 
 **`PUT /api/bookings/:bid`**
 
-Actualiza solo los campos que se envían en el body y valida los valores nuevos. Si el body incluye `services`, se aplican las mismas comprobaciones que en el `POST` (lista no vacía y servicios existentes). El `_id` no se puede modificar aunque venga en el body. Respuesta `200` con la reserva actualizada, `400` si algún valor es inválido, o `404` si no existe.
+Actualiza solo los campos que se envían en el body y valida los valores nuevos. Los campos que se envían se validan con las mismas reglas del `POST`; si el body incluye `services`, también se comprueba que los servicios existan. El `_id` no se puede modificar aunque venga en el body. Respuesta `200` con la reserva actualizada, `400` si algún valor es inválido, o `404` si no existe.
 
 **`DELETE /api/bookings/:bid`**
 
@@ -284,9 +337,10 @@ Respuesta `200` con la reserva eliminada en `payload`, o `404` si no existe.
 
 - Las reservas guardan solo el id de cada servicio. Si después se borra un servicio, las reservas que lo referencian quedan apuntando a un servicio inexistente: el `DELETE` de servicios no lo comprueba.
 - `status` acepta cualquier texto: no hay una lista cerrada de estados.
-- Las listas (`GET /api/services` y `GET /api/bookings`) devuelven todos los documentos, sin paginación ni filtros.
+- `GET /api/bookings` devuelve todas las reservas, sin paginación ni filtros. Solo `GET /api/services` pagina y filtra.
+- `categoria` es texto libre: no hay una lista cerrada de categorías.
 - Un cuerpo con JSON malformado lo rechaza `express.json()` con un `400` en formato HTML, no en el JSON de error de la API.
 - Si falla la conexión a MongoDB al arrancar, `connectDB` solo imprime el error y el servidor igual queda escuchando: las peticiones que necesiten la base fallarán.
 - Las páginas son solo de lectura: para crear, modificar o borrar hay que usar la API. La ruta `/` no tiene página.
-- El socket reenvía la lista completa de servicios en cada cambio, sin paginación.
+- El socket reenvía la lista completa de servicios en cada cambio, sin paginación. Las páginas `/services` y `/bookings` piden hasta 100 servicios.
 - La carpeta `src/data/` conserva los JSON de la versión anterior, que ya no se usan.

@@ -4,8 +4,8 @@ export default class ServiceRepository {
     constructor(){
         this.services = new ServiceDaos
     }
-    async getServices(){
-        return await this.services.getServices()
+    async getServices(filter,sort,skip,limit){
+        return await this.services.getServices(filter,sort,skip,limit)
     }
     async getServiceById(id){
         return await this.services.getServiceById(id)

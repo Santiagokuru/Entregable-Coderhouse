@@ -13,7 +13,6 @@ const startServer = async () => {
     const server = http.createServer(app)
     const io = new Server(server)
 
-    // Al conectarse, cada cliente recibe la lista actual de servicios
     io.on("connection", async (socket) => {
         console.log("Cliente socket conectado", socket.id)
         try {
@@ -24,8 +23,6 @@ const startServer = async () => {
         }
     })
 
-    // Cada cambio en la coleccion (alta, modificacion o baja) se reenvia a todos los clientes.
-    // Change streams requieren un replica set (MongoDB Atlas lo es).
     serviceModel.watch()
         .on("change", async () => {
             try {

@@ -8,24 +8,10 @@ export default class BookingService {
         this.services = services;
     }
 
-    // Verifica que cada servicio de la reserva tenga un id valido y exista en la coleccion de servicios
     async #validateServices(bookingServices) {
-        const ids = bookingServices.map((item) => item?.service)
-        if (ids.some((id) => !id)) {
-            throw new HttpError("Cada servicio de la reserva debe indicar su id", 400)
-        }
-
-        const uniqueIds = [...new Set(ids.map(String))]
+        const uniqueIds = [...new Set(bookingServices.map((item) => String(item.service)))]
         await Promise.all(uniqueIds.map(async (id) => {
-            let service
-            try {
-                service = await this.services.getServiceById(id)
-            } catch (error) {
-                if (error.name === "CastError") {
-                    throw new HttpError(`El id de servicio "${id}" no es valido`, 400)
-                }
-                throw error
-            }
+            const service = await this.services.getServiceById(id)
             if (!service) {
                 throw new HttpError(`El servicio "${id}" no existe`, 400)
             }
@@ -49,10 +35,6 @@ export default class BookingService {
     }
 
     async createBooking(data) {
-        if (!data.clientName || !data.clientEmail || !data.date || !data.time
-            || !Array.isArray(data.services) || data.services.length === 0) {
-            throw new HttpError("Faltan campos obligatorios", 400)
-        }
         await this.#validateServices(data.services)
         return await this.bookings.createBooking(data)
     }
@@ -61,10 +43,7 @@ export default class BookingService {
         if (!id) {
             throw new HttpError("No se encuentra la reserva para actualizar, ingresar id valido", 400)
         }
-        if (bookingUpdate?.services !== undefined) {
-            if (!Array.isArray(bookingUpdate.services) || bookingUpdate.services.length === 0) {
-                throw new HttpError("La reserva debe tener al menos un servicio", 400)
-            }
+        if (bookingUpdate.services !== undefined) {
             await this.#validateServices(bookingUpdate.services)
         }
         const booking = await this.bookings.updateBooking(id, bookingUpdate)

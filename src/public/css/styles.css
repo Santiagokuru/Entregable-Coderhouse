@@ -27,7 +27,6 @@ body {
     padding: 0 1rem;
 }
 
-/* Barra superior */
 .topbar {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
@@ -61,7 +60,6 @@ nav a:hover {
     color: var(--text);
 }
 
-/* Contenido */
 main {
     padding-top: 2rem;
     padding-bottom: 3rem;
@@ -120,7 +118,6 @@ main {
     margin-top: 0.75rem;
 }
 
-/* Precio y duracion */
 .meta {
     display: flex;
     gap: 1.5rem;
@@ -141,7 +138,6 @@ main {
     font-weight: 600;
 }
 
-/* Estado de la reserva */
 .badge {
     padding: 0.1rem 0.6rem;
     border-radius: 999px;
@@ -156,7 +152,6 @@ main {
     color: var(--accent);
 }
 
-/* Servicios de la reserva */
 .chips {
     display: flex;
     flex-wrap: wrap;
@@ -194,4 +189,9 @@ main {
     margin: 2.5rem 0;
     border: 0;
     border-top: 1px solid var(--border);
+}
+
+.badge-categoria {
+    background: var(--accent-soft);
+    color: var(--accent);
 }
