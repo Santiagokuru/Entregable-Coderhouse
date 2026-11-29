@@ -1,0 +1,71 @@
+<section>
+    <h1 class="live-title">HTTP (Handlebars)</h1>
+    <h2 class="page-title">Servicios disponibles</h2>
+
+    {{#if services}}
+    <div class="grid">
+        {{#each services}}
+        <article class="card">
+            <h3>{{name}}</h3>
+            <p class="muted">{{descripcion}}</p>
+            <dl class="meta">
+                <div>
+                    <dt>Precio</dt>
+                    <dd>${{precio}}</dd>
+                </div>
+                <div>
+                    <dt>Duración</dt>
+                    <dd>{{tiempo}} min</dd>
+                </div>
+            </dl>
+        </article>
+        {{/each}}
+    </div>
+    {{else}}
+    <p class="empty">No hay servicios disponibles.</p>
+    {{/if}}
+</section>
+
+<hr class="divider">
+
+<section>
+    <h1 class="live-title">En vivo(Socket.IO)</h1>
+    <h2 class="page-title">Servicios disponibles</h2>
+
+    <div id="services-list" class="grid"></div>
+    <p id="services-empty" class="empty" hidden>No hay servicios disponibles.</p>
+</section>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+    const socket = io();
+    const list = document.getElementById("services-list");
+    const empty = document.getElementById("services-empty");
+
+    // Crea un elemento con texto (textContent evita inyectar HTML desde los datos)
+    const el = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    };
+
+    const meta = (label, value) => {
+        const div = el("div");
+        div.append(el("dt", "", label), el("dd", "", value));
+        return div;
+    };
+
+    const card = (s) => {
+        const article = el("article", "card");
+        const info = el("dl", "meta");
+        info.append(meta("Precio", "$" + s.precio), meta("Duración", s.tiempo + " min"));
+        article.append(el("h3", "", s.name), el("p", "muted", s.descripcion), info);
+        return article;
+    };
+
+    socket.on("services_updated", (services) => {
+        list.replaceChildren(...services.map(card));
+        empty.hidden = services.length > 0;
+    });
+</script>

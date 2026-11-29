@@ -2,6 +2,8 @@
 
 API REST con Node.js (ESM), Express y MongoDB (Mongoose) para un consultorio odontológico. Ofrece un CRUD completo sobre dos recursos: `services` (los servicios que ofrece el consultorio) y `bookings` (las reservas de turnos). Los datos se guardan en MongoDB, en la base `clinica_odontologica`, en las colecciones `services` y `bookings`.
 
+Además de la API, incluye dos páginas HTML hechas con Handlebars (`/services` y `/bookings`). La de servicios muestra la lista dos veces: una armada por el servidor con Handlebars (HTTP) y otra que se actualiza en vivo con Socket.IO.
+
 ## Instalación
 
 ```bash
@@ -17,6 +19,11 @@ npm start
 ```
 
 Ejecuta `node --watch src/server.js`, que reinicia el servidor al guardar cambios (`npm run dev` hace lo mismo). Al arrancar se conecta a MongoDB (imprime `Conexion a MongoDB exitosa` o el error de conexión) y luego imprime el puerto en el que escucha (por defecto `http://localhost:8080`). Cada petición que llega se registra en consola con su método y su URL.
+
+Una vez levantado:
+
+- API: `http://localhost:8080/api/services` y `http://localhost:8080/api/bookings`.
+- Páginas: `http://localhost:8080/services` y `http://localhost:8080/bookings`.
 
 ## Variables de entorno
 
@@ -38,17 +45,26 @@ router → controller → service → repository → dao → modelo (Mongoose) �
 
 ```
 src/
-  server.js                       # Punto de entrada: conecta a MongoDB y levanta el servidor
-  app.js                          # Crea la app de Express y monta las rutas
+  server.js                       # Punto de entrada: conecta a MongoDB, levanta el servidor HTTP y Socket.IO
+  app.js                          # Crea la app de Express, monta archivos estáticos, Handlebars y rutas
   config/
     config.js                     # Carga .env y expone el puerto y la URI de MongoDB
     database.config.js            # Conexión a MongoDB y nombre de la base (connectDB)
+    handlebars.js                 # Configura el motor de plantillas Handlebars
   routes/
     services.router.js            # Rutas de /api/services
     bookings.router.js            # Rutas de /api/bookings
+    view.router.js                # Rutas de las páginas (/services y /bookings)
   controllers/
     services.controller.js        # Recibe la petición y arma la respuesta HTTP
     bookings.controller.js
+    view.controller.js            # Obtiene los datos y renderiza las páginas
+  views/
+    layouts/main.handlebars       # Layout común: barra superior con navegación
+    services.handlebars           # Página de servicios: lista por HTTP (Handlebars) y lista en vivo (Socket.IO)
+    bookings.handlebars           # Página de reservas
+  public/
+    css/styles.css                # Estilos de las páginas (se sirven desde la raíz: /css/styles.css)
   services/
     services.service.js           # Lógica de negocio: validaciones y errores
     bookings.service.js
@@ -78,6 +94,34 @@ package.json
 - **Repositories:** hoy solo delegan en el DAO. Son el punto donde se cambiaría el origen de los datos.
 - **DAOs:** ejecutan las consultas con los modelos de Mongoose (`find`, `findById`, `create`, `findByIdAndUpdate`, `findByIdAndDelete`).
 - **Modelos:** definen los campos, sus tipos y las validaciones, con mensajes de error en español.
+- **Vistas:** `view.router.js` y `view.controller.js` usan los mismos services que la API, pero responden HTML en vez de JSON.
+
+## Páginas (Handlebars)
+
+| Ruta        | Descripción                                                                                      |
+|-------------|--------------------------------------------------------------------------------------------------|
+| `/services` | Servicios en tarjetas (nombre, descripción, precio y duración), en dos listas: HTTP y en vivo.    |
+| `/bookings` | Lista de reservas en tarjetas (cliente, email, fecha y hora, estado y servicios reservados).     |
+
+- `/services` tiene dos secciones con el mismo contenido: **HTTP (Handlebars)**, que el servidor arma al pedir la página y solo cambia al recargar, y **En vivo(Socket.IO)**, que empieza vacía y se llena y actualiza por socket sin recargar.
+- Si no hay datos, las páginas muestran "No hay servicios disponibles." o "No hay reservas disponibles." en lugar de un error. El `404` de los services solo se usa en la API.
+- En `/bookings` los servicios se muestran por nombre y cantidad (por ejemplo `Limpieza dental ×1`). Si el servicio ya fue eliminado, aparece como "Servicio eliminado".
+- Los estilos están en `src/public/css/styles.css`, con los colores definidos como variables en `:root`.
+
+## Tiempo real (Socket.IO)
+
+La sección **En vivo(Socket.IO)** de la página `/services` usa Socket.IO para mostrar los cambios sin recargar. La sección de HTTP (Handlebars) no se actualiza sola. Funcionamiento:
+
+1. Al conectarse, cada cliente recibe la lista actual de servicios.
+2. `server.js` escucha los cambios de la colección `services` (`serviceModel.watch()`). Ante cualquier alta, modificación o baja envía la lista completa a todos los clientes.
+3. El script de la página reemplaza las tarjetas de la sección en vivo con la lista recibida.
+
+| Evento             | Dirección          | Datos                                    |
+|--------------------|--------------------|------------------------------------------|
+| `connection`       | cliente → servidor | Se dispara al abrir la página            |
+| `services_updated` | servidor → cliente | Lista completa de servicios (objetos)    |
+
+Los cambios se detectan en la base, por lo que también se ven los hechos desde la API (por ejemplo, un `POST /api/services`) o desde Atlas. `watch()` solo funciona sobre un replica set (MongoDB Atlas lo es); con un MongoDB local suelto, el servidor muestra el error del change stream en consola. La página `/bookings` no usa sockets.
 
 ## Respuestas
 
@@ -243,4 +287,6 @@ Respuesta `200` con la reserva eliminada en `payload`, o `404` si no existe.
 - Las listas (`GET /api/services` y `GET /api/bookings`) devuelven todos los documentos, sin paginación ni filtros.
 - Un cuerpo con JSON malformado lo rechaza `express.json()` con un `400` en formato HTML, no en el JSON de error de la API.
 - Si falla la conexión a MongoDB al arrancar, `connectDB` solo imprime el error y el servidor igual queda escuchando: las peticiones que necesiten la base fallarán.
+- Las páginas son solo de lectura: para crear, modificar o borrar hay que usar la API. La ruta `/` no tiene página.
+- El socket reenvía la lista completa de servicios en cada cambio, sin paginación.
 - La carpeta `src/data/` conserva los JSON de la versión anterior, que ya no se usan.
