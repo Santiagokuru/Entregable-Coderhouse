@@ -1,12 +1,12 @@
 {
-  "name": "entrega-3",
+  "name": "sistema-turnos-reservas",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "API backend de turnos y reservas para un consultorio odontológico (Express, MongoDB, Handlebars y Socket.io)",
+  "main": "src/server.js",
   "type": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node --watch src/server.js",
+    "start": "node src/server.js",
     "dev": "node --watch src/server.js"
   },
   "keywords": [],

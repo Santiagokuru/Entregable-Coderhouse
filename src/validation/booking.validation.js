@@ -25,9 +25,7 @@ export const bookingSchema = z.object({
     time: z.string({ error: "La hora es obligatoria" })
         .trim()
         .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "La hora debe tener formato HH:MM (por ejemplo 10:30)"),
-    status: z.string({ error: "El estado debe ser un texto" })
-        .trim()
-        .min(1, "El estado no puede estar vacío")
+    status: z.enum(["pending", "confirmed", "canceled"], { error: "El estado debe ser pending, confirmed o canceled" })
         .optional(),
     services: z.array(bookingServiceSchema, { error: "Los servicios de la reserva son obligatorios" })
         .min(1, "La reserva debe tener al menos un servicio")

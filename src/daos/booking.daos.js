@@ -1,16 +1,22 @@
 import { bookingModel } from "./models/booking.model.js";
 
+const populateServices = {
+    path: "services.service",
+    select: "name precio tiempo descripcion categoria"
+}
+
 class BookingDaos {
     async getBookings() {
-        return await bookingModel.find();
+        return await bookingModel.find().populate(populateServices);
     }
 
     async getBookingById(id) {
-        return await bookingModel.findById(id);
+        return await bookingModel.findById(id).populate(populateServices);
     }
 
     async createBooking(data) {
-        return await bookingModel.create(data);
+        const booking = await bookingModel.create(data);
+        return await booking.populate(populateServices);
     }
 
     async updateBooking(id, data) {
@@ -21,11 +27,11 @@ class BookingDaos {
         return await bookingModel.findByIdAndUpdate(id, changes, {
             new: true,
             runValidators: true
-        })
+        }).populate(populateServices)
     }
 
     async deleteBooking(id) {
-        return await bookingModel.findByIdAndDelete(id);
+        return await bookingModel.findByIdAndDelete(id).populate(populateServices);
     }
 }
 
