@@ -6,6 +6,10 @@
     --border: #e5e7eb;
     --accent: #0f766e;
     --accent-soft: #e6f4f2;
+    --warning: #b45309;
+    --warning-soft: #fef3c7;
+    --danger: #b91c1c;
+    --danger-soft: #fee2e2;
     --radius: 10px;
 }
 
@@ -150,6 +154,16 @@ main {
 .badge-confirmed {
     background: var(--accent-soft);
     color: var(--accent);
+}
+
+.badge-pending {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.badge-canceled {
+    background: var(--danger-soft);
+    color: var(--danger);
 }
 
 .chips {

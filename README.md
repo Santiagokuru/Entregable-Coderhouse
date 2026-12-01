@@ -18,7 +18,7 @@ Crear un archivo `.env` en la raíz del proyecto con las variables de la secció
 npm start
 ```
 
-Ejecuta `node --watch src/server.js`, que reinicia el servidor al guardar cambios (`npm run dev` hace lo mismo). Al arrancar se conecta a MongoDB (imprime `Conexion a MongoDB exitosa` o el error de conexión) y luego imprime el puerto en el que escucha (por defecto `http://localhost:8080`). Cada petición que llega se registra en consola con su método y su URL.
+Ejecuta `node src/server.js`. Para desarrollo, `npm run dev` ejecuta `node --watch src/server.js`, que reinicia el servidor al guardar cambios. Al arrancar se conecta a MongoDB (imprime `Conexion a MongoDB exitosa` o el error de conexión) y luego imprime el puerto en el que escucha (por defecto `http://localhost:8080`). Cada petición que llega se registra en consola con su método y su URL.
 
 Una vez levantado:
 
@@ -97,7 +97,7 @@ package.json
 - **Controllers:** extraen los datos de la petición (`params` y `body`), llaman al service y devuelven la respuesta.
 - **Services:** aplican las reglas de negocio y lanzan un `HttpError` con el código correspondiente (400 o 404) cuando algo falla. El service de reservas comprueba que los servicios reservados existan; el de servicios valida `page` y `limit` de la paginación. El formato de los datos de entrada ya lo validó zod.
 - **Repositories:** hoy solo delegan en el DAO. Son el punto donde se cambiaría el origen de los datos.
-- **DAOs:** ejecutan las consultas con los modelos de Mongoose (`find`, `findById`, `create`, `findByIdAndUpdate`, `findByIdAndDelete`).
+- **DAOs:** ejecutan las consultas con los modelos de Mongoose (`find`, `findById`, `create`, `findByIdAndUpdate`, `findByIdAndDelete`). El DAO de reservas aplica `populate` en todas sus consultas para traer los datos de cada servicio.
 - **Modelos:** definen los campos, sus tipos y las validaciones, con mensajes de error en español.
 - **Vistas:** `view.router.js` y `view.controller.js` usan los mismos services que la API, pero responden HTML en vez de JSON.
 
@@ -110,7 +110,7 @@ package.json
 
 - `/services` tiene dos secciones con el mismo contenido: **HTTP (Handlebars)**, que el servidor arma al pedir la página y solo cambia al recargar, y **En vivo(Socket.IO)**, que empieza vacía y se llena y actualiza por socket sin recargar.
 - Si no hay datos, las páginas muestran "No hay servicios disponibles." o "No hay reservas disponibles." en lugar de un error. El `404` de los services solo se usa en la API.
-- En `/bookings` los servicios se muestran por nombre y cantidad (por ejemplo `Limpieza dental ×1`). Si el servicio ya fue eliminado, aparece como "Servicio eliminado".
+- En `/bookings` los servicios se muestran por nombre y cantidad (por ejemplo `Limpieza dental ×1`), usando los datos que trae `populate`. Si el servicio ya fue eliminado, aparece como "Servicio eliminado".
 - Los estilos están en `src/public/css/styles.css`, con los colores definidos como variables en `:root`.
 
 ## Tiempo real (Socket.IO)
@@ -257,15 +257,27 @@ Respuesta `200` con el servicio eliminado en `payload`, o `404` si no existe.
   "clientEmail": "ana@test.com",
   "date": "2026-12-01T00:00:00.000Z",
   "time": "10:30",
-  "status": "available",
+  "status": "pending",
   "services": [
-    { "service": "6b09fc9febd47c39fe2a4ff3", "quantity": 2 }
+    {
+      "service": {
+        "_id": "6b09fc9febd47c39fe2a4ff3",
+        "name": "Consulta general",
+        "precio": 3000,
+        "tiempo": 30,
+        "descripcion": "Consulta con un profesional odontologo",
+        "categoria": "consultas"
+      },
+      "quantity": 2
+    }
   ],
   "createdAt": "2026-11-27T21:57:02.352Z",
   "updatedAt": "2026-11-27T21:57:02.352Z",
   "__v": 0
 }
 ```
+
+En la base, cada elemento de `services` guarda solo el `_id` del servicio. En todas las respuestas de la API (`GET`, `POST`, `PUT` y `DELETE`) ese id se reemplaza con los datos del servicio mediante `populate` de Mongoose, como se ve arriba. En el body de `POST` y `PUT` se sigue enviando solo el id.
 
 | Campo         | Tipo     | Reglas                                                                             |
 |---------------|----------|------------------------------------------------------------------------------------|
@@ -274,12 +286,12 @@ Respuesta `200` con el servicio eliminado en `payload`, o `404` si no existe.
 | `clientEmail` | String   | Obligatorio. Tiene que tener formato de email. Se guarda en minúsculas             |
 | `date`        | Date     | Obligatorio. Se acepta `"2026-12-01"` o una fecha ISO                              |
 | `time`        | String   | Obligatorio. Por ejemplo `"10:30"`                                                 |
-| `status`      | String   | Opcional. Si no se envía, vale `"available"`                                       |
+| `status`      | String   | Opcional. Solo acepta `"pending"`, `"confirmed"` o `"canceled"`. Si no se envía, vale `"pending"` |
 | `services`    | Lista    | Obligatoria, con al menos un elemento. Cada elemento: `service` y `quantity`       |
 
 Cada elemento de `services` tiene:
 
-- `service`: el `_id` de un servicio que exista en la colección `services`.
+- `service`: el `_id` de un servicio que exista en la colección `services`. En las respuestas aparece como un objeto con `_id`, `name`, `precio`, `tiempo`, `descripcion` y `categoria`.
 - `quantity`: número, mínimo 1.
 
 ### Endpoints de reservas
@@ -319,10 +331,10 @@ Respuesta `200` con la reserva en `payload`, o `404` (`"Reserva no encontrada"`)
   - `clientEmail`: con formato de email (`"El email no es válido"`).
   - `date`: fecha válida (`"2026-12-01"` o ISO).
   - `time`: formato `HH:MM` entre `00:00` y `23:59` (por ejemplo `"10:30"`).
-  - `status`: si se envía, texto no vacío.
+  - `status`: si se envía, tiene que ser `pending`, `confirmed` o `canceled` (`"El estado debe ser pending, confirmed o canceled"`).
   - `services`: lista con al menos un elemento. Cada elemento necesita `service` (id de 24 caracteres hexadecimales) y `quantity` (número entero, mínimo 1).
 - Si el id de un `service` tiene formato válido pero no existe en la colección, responde `400` (`El servicio "..." no existe`). Esta comprobación la hace el service, no zod.
-- `status` es opcional y por defecto vale `"available"`.
+- `status` es opcional y por defecto vale `"pending"`.
 - Respuesta `201` con la reserva creada en `payload`.
 
 **`PUT /api/bookings/:bid`**
@@ -335,8 +347,8 @@ Respuesta `200` con la reserva eliminada en `payload`, o `404` si no existe.
 
 ## Limitaciones conocidas
 
-- Las reservas guardan solo el id de cada servicio. Si después se borra un servicio, las reservas que lo referencian quedan apuntando a un servicio inexistente: el `DELETE` de servicios no lo comprueba.
-- `status` acepta cualquier texto: no hay una lista cerrada de estados.
+- Las reservas guardan solo el id de cada servicio. Si después se borra un servicio, las reservas que lo referencian quedan apuntando a un servicio inexistente: el `DELETE` de servicios no lo comprueba. En ese caso, `populate` devuelve `"service": null` en las respuestas de la API, y `/bookings` muestra "Servicio eliminado".
+- Los estados de una reserva (`pending`, `confirmed`, `canceled`) están definidos en el schema de zod y en el modelo: si se agrega uno nuevo hay que cambiarlo en los dos lugares.
 - `GET /api/bookings` devuelve todas las reservas, sin paginación ni filtros. Solo `GET /api/services` pagina y filtra.
 - `categoria` es texto libre: no hay una lista cerrada de categorías.
 - Un cuerpo con JSON malformado lo rechaza `express.json()` con un `400` en formato HTML, no en el JSON de error de la API.

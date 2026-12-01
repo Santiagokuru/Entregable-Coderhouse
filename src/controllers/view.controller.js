@@ -32,16 +32,13 @@ class ViewController{
         try{
             const bookings = await orEmpty(bookingsServices.getBookings())
 
-            const allServices = await listServices()
-            const serviceNames = new Map(allServices.map((s) => [String(s._id), s.name]))
-
             const bookingsView = bookings.map((booking) => {
                 const data = booking.toObject()
                 return {
                     ...data,
                     date: data.date.toISOString().slice(0, 10),
                     services: data.services.map((item) => ({
-                        name: serviceNames.get(String(item.service)) ?? "Servicio eliminado",
+                        name: item.service?.name ?? "Servicio eliminado",
                         quantity: item.quantity
                     }))
                 }
